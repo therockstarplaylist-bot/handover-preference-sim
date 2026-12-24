@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Choosing Handover — How Preference Emerges</title>
+<style>
+  :root{
+    --navy:#0b1530; --panel:#122044; --panel2:#172a55; --line:#243a6b;
+    --text:#e8eefc; --muted:#9fb0d6; --mint:#6ee7c8; --gold:#f2c96b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--navy);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.45}
+  .wrap{max-width:980px;margin:0 auto;padding:20px 16px 40px}
+  h1{font-size:1.6rem;margin:0 0 4px;color:var(--mint);letter-spacing:.3px}
+  .sub{color:var(--muted);margin:0 0 16px}
+  .idea{background:linear-gradient(135deg,#14264f,#10203f);border:1px solid var(--line);border-left:4px solid var(--gold);border-radius:12px;padding:12px 16px;margin-bottom:16px}
+  .idea p{margin:0;font-size:1.05rem}
+  .idea .q{color:var(--gold)}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:16px}
+  canvas{display:block;width:100%;height:auto;border-radius:10px;background:#0d1a3a}
+  .controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:12px}
+  button{font:inherit;font-weight:600;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:var(--text);padding:9px 16px;cursor:pointer;transition:transform .08s, background .15s}
+  button:hover{background:#1e3568}
+  button:active{transform:scale(.96)}
+  button.primary{background:var(--mint);color:#06231b;border-color:var(--mint)}
+  button.primary:hover{background:#8ff0d6}
+  label.speed{display:flex;align-items:center;gap:8px;color:var(--muted);margin-left:auto}
+  input[type=range]{accent-color:var(--gold)}
+  .status{margin-top:12px;padding:10px 14px;border-radius:10px;background:#0e1c3d;border:1px solid var(--line);min-height:44px}
+  .status.stable{border-color:var(--gold);box-shadow:0 0 18px rgba(242,201,107,.25)}
+  .status b{color:var(--mint)}
+  .status.stable b{color:var(--gold)}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  @media (max-width:720px){.grid{grid-template-columns:1fr} label.speed{margin-left:0}}
+  h2{font-size:1.05rem;margin:0 0 10px;color:var(--mint)}
+  .bars{display:flex;flex-direction:column;gap:10px}
+  .row{display:grid;grid-template-columns:34px 1fr 92px;align-items:center;gap:10px}
+  .tok{width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;color:#0b1530}
+  .track{height:22px;background:#0d1a3a;border-radius:11px;overflow:hidden;border:1px solid var(--line)}
+  .fill{height:100%;width:0;border-radius:11px;transition:width .25s}
+  .num{font-variant-numeric:tabular-nums;color:var(--muted);font-size:.92rem;text-align:right}
+  .row.lead .num{color:var(--gold);font-weight:700}
+  .log{max-height:260px;overflow:auto;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88rem;background:#0d1a3a;border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+  .log div{padding:2px 0;border-bottom:1px dashed #1c2f5a;color:var(--muted)}
+  .log div:last-child{border-bottom:0}
+  .log .pick{font-weight:700}
+  .chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:10px}
+  .chip{width:20px;height:20px;border-radius:5px;font-size:.72rem;font-weight:700;color:#0b1530;display:flex;align-items:center;justify-content:center}
+  .foot{color:var(--muted);font-size:.88rem;margin-top:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>The Choosing Handover</h1>
+  <p class="sub">A tiny simulation of how a preference can grow out of choosing alone.</p>
+
+  <div class="idea">
+    <p>The handover chooses what to pass on. Choosing the same thing again and again becomes a preference. <span class="q">A preference that sticks is the first brick of a self that wants something.</span></p>
+  </div>
+
+  <div class="card">
+    <canvas id="stage" width="940" height="330" aria-label="Holder, Switch and Handover nodes"></canvas>
+    <div class="controls">
+      <button id="btnStart" class="primary">Start</button>
+      <button id="btnStep">Step (one cycle)</button>
+      <button id="btnReset">Reset</button>
+      <label class="speed">Speed <input id="speed" type="range" min="1" max="10" value="4"> <span id="speedVal">4</span></label>
+    </div>
+    <div id="status" class="status">Cycle <b>0</b>. Every token starts with the same chance. Press <b>Start</b> or <b>Step</b>.</div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Running tally — how often each token was chosen</h2>
+      <div class="bars" id="bars"></div>
+      <div class="foot">Each pick makes that token a little more likely next time. Watch one bar pull ahead.</div>
+    </div>
+    <div class="card">
+      <h2>Log — every pick, cycle by cycle</h2>
+      <div class="log" id="log"><div>No cycles yet.</div></div>
+      <div class="chips" id="chips" aria-label="Recent picks"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  // ---------- Model ----------
+  var TOKENS = [
+    {id:"A", color:"#6ee7c8"},
+    {id:"B", color:"#f2c96b"},
+    {id:"C", color:"#9fb6ff"},
+    {id:"D", color:"#f29bb2"}
+  ];
+  var BOOST = 0.35;          // how much a chosen token's weight grows
+  var LEAN = 2;             // the handover leans toward tokens it has picked before (chance grows with weight squared)
+  var STABLE_WINDOW = 12;    // look at the last N picks
+  var STABLE_SHARE = 0.75;   // one token must hold at least this share of them
+
+  var state;
+  function fresh(){
+    return {cycle:0, weights:{A:1,B:1,C:1,D:1}, counts:{A:0,B:0,C:0,D:0}, picks:[], stableSince:null, stableToken:null};
+  }
+  state = fresh();
+
+  function pull(id){ return Math.pow(state.weights[id], LEAN); }
+
+  function choose(){
+    var total = 0, i;
+    for(i=0;i<TOKENS.length;i++) total += pull(TOKENS[i].id);
+    var r = Math.random()*total;
+    for(i=0;i<TOKENS.length;i++){
+      r -= pull(TOKENS[i].id);
+      if(r <= 0) return TOKENS[i].id;
+    }
+    return TOKENS[TOKENS.length-1].id;
+  }
+
+  // One cycle: Holder releases -> Switch flips the trigger -> Handover chooses.
+  function cycle(){
+    state.cycle++;
+    var pick = choose();
+    state.weights[pick] += BOOST;   // reinforcement
+    state.counts[pick]++;
+    state.picks.push(pick);
+    checkStable();
+    return pick;
+  }
+
+  function checkStable(){
+    var n = state.picks.length;
+    if(n < STABLE_WINDOW){ state.stableToken=null; state.stableSince=null; return; }
+    var recent = state.picks.slice(n-STABLE_WINDOW), c = {};
+    recent.forEach(function(p){ c[p]=(c[p]||0)+1; });
+    var top=null;
+    Object.keys(c).forEach(function(k){ if(!top || c[k]>c[top]) top=k; });
+    if(c[top]/STABLE_WINDOW >= STABLE_SHARE){
+      if(state.stableToken !== top){ state.stableToken = top; state.stableSince = state.cycle; }
+    } else {
+      state.stableToken=null; state.stableSince=null;
+    }
+  }
+
+  // ---------- DOM ----------
+  var $ = function(id){ return document.getElementById(id); };
+  var bars = $("bars");
+  TOKENS.forEach(function(t){
+    var row = document.createElement("div"); row.className="row"; row.id="row"+t.id;
+    row.innerHTML = '<div class="tok" style="background:'+t.color+'">'+t.id+'</div>'+
+      '<div class="track"><div class="fill" id="fill'+t.id+'" style="background:'+t.color+'"></div></div>'+
+      '<div class="num" id="num'+t.id+'">0 (0%)</div>';
+    bars.appendChild(row);
+  });
+  function colorOf(id){ for(var i=0;i<TOKENS.length;i++) if(TOKENS[i].id===id) return TOKENS[i].color; return "#fff"; }
+
+  function render(lastPick){
+    var max = 1;
+    TOKENS.forEach(function(t){ if(state.counts[t.id]>max) max=state.counts[t.id]; });
+    var leader=null;
+    TOKENS.forEach(function(t){ if(!leader || state.counts[t.id]>state.counts[leader]) leader=t.id; });
+    TOKENS.forEach(function(t){
+      var c = state.counts[t.id];
+      var pct = state.cycle ? Math.round(100*c/state.cycle) : 0;
+      $("fill"+t.id).style.width = (100*c/max)+"%";
+      $("num"+t.id).textContent = c+" ("+pct+"%)";
+      $("row"+t.id).className = "row" + (state.cycle && t.id===leader ? " lead":"");
+    });
+
+    var log = $("log");
+    if(lastPick){
+      if(state.cycle===1) log.innerHTML="";
+      var d = document.createElement("div");
+      d.innerHTML = "Cycle "+state.cycle+": handover chose <span class='pick' style='color:"+colorOf(lastPick)+"'>"+lastPick+"</span>";
+      log.appendChild(d);
+      log.scrollTop = log.scrollHeight;
+    } else if(state.cycle===0){ log.innerHTML="<div>No cycles yet.</div>"; }
+
+    var chips = $("chips"); chips.innerHTML="";
+    state.picks.slice(-40).forEach(function(p){
+      var s=document.createElement("span"); s.className="chip"; s.style.background=colorOf(p); s.textContent=p; chips.appendChild(s);
+    });
+
+    var st = $("status");
+    if(state.stableToken){
+      var held = state.cycle - state.stableSince + 1;
+      st.className="status stable";
+      st.innerHTML = "Cycle <b>"+state.cycle+"</b>. <b>A stable preference has formed: token "+state.stableToken+"</b> — it won at least "+Math.round(STABLE_SHARE*100)+"% of the last "+STABLE_WINDOW+" choices, and has held that lead for "+held+" cycle"+(held===1?"":"s")+". The handover now <i>wants</i> "+state.stableToken+".";
+    } else if(state.cycle===0){
+      st.className="status";
+      st.innerHTML = "Cycle <b>0</b>. Every token starts with the same chance. Press <b>Start</b> or <b>Step</b>.";
+    } else {
+      st.className="status";
+      st.innerHTML = "Cycle <b>"+state.cycle+"</b>. Last pick: <b style='color:"+colorOf(lastPick||state.picks[state.picks.length-1])+"'>"+(lastPick||state.picks[state.picks.length-1])+"</b>. No stable preference yet — the choices are still settling.";
+    }
+  }
+
+  // ---------- Stage drawing ----------
+  var cv = $("stage"), ctx = cv.getContext("2d");
+  var NODES = [
+    {x:160, label:"HOLDER",   cap:["Holds the potential:","a pool of tokens A, B, C, D."]},
+    {x:470, label:"SWITCH",   cap:["Flips the trigger each cycle","(the calcium bell) and releases","the tokens to the handover."]},
+    {x:780, label:"HANDOVER", cap:["Chooses one token to pass on.","Each pick makes that token","a little more likely next time."]}
+  ];
+  var NY = 120, R = 62;
+
+  // animation state
+  var anim = null; // {pick, t0, dur, done}
+  var running = false, nextAt = 0;
+
+  function speedMs(){ var s = +$("speed").value; return 2600 - (s-1)*250; } // 2600ms .. 350ms
+
+  function roundRect(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+
+  function token(x,y,id,r){
+    ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2);
+    ctx.fillStyle = colorOf(id); ctx.fill();
+    ctx.fillStyle="#0b1530"; ctx.font="bold "+Math.round(r*1.1)+"px system-ui,sans-serif";
+    ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillText(id,x,y+1);
+  }
+
+  // Before the handover chooses, the payload is still undecided: a pale "potential" token.
+  function neutral(x,y,r){
+    ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2);
+    ctx.fillStyle="#dfe7fb"; ctx.fill();
+    ctx.strokeStyle="#f2c96b"; ctx.lineWidth=2; ctx.stroke();
+    ctx.fillStyle="#3a5590"; ctx.font="bold "+Math.round(r*1.1)+"px system-ui,sans-serif";
+    ctx.textAlign="center"; ctx.textBaseline="middle"; ctx.fillText("?",x,y+1);
+  }
+
+  function arrow(x1,x2,y){
+    ctx.strokeStyle="#3a5590"; ctx.lineWidth=3;
+    ctx.beginPath(); ctx.moveTo(x1,y); ctx.lineTo(x2-10,y); ctx.stroke();
+    ctx.fillStyle="#3a5590"; ctx.beginPath(); ctx.moveTo(x2,y); ctx.lineTo(x2-12,y-7); ctx.lineTo(x2-12,y+7); ctx.closePath(); ctx.fill();
+  }
+
+  function draw(now){
+    ctx.clearRect(0,0,cv.width,cv.height);
+    ctx.fillStyle="#0d1a3a"; ctx.fillRect(0,0,cv.width,cv.height);
+
+    arrow(NODES[0].x+R+6, NODES[1].x-R-6, NY);
+    arrow(NODES[1].x+R+6, NODES[2].x-R-6, NY);
+    arrow(NODES[2].x+R+6, cv.width-14, NY);
+    ctx.fillStyle="#9fb0d6"; ctx.font="12px system-ui,sans-serif"; ctx.textAlign="right"; ctx.textBaseline="bottom";
+    ctx.fillText("passed on", cv.width-14, NY-10);
+
+    var p = anim ? Math.min(1,(now-anim.t0)/anim.dur) : -1;
+
+    NODES.forEach(function(n,i){
+      var glow = false;
+      if(anim){
+        if(i===0 && p<0.25) glow=true;
+        if(i===1 && p>=0.4 && p<0.6) glow=true;
+        if(i===2 && p>=0.75) glow=true;
+      }
+      ctx.save();
+      if(glow){ ctx.shadowColor = i===2 ? "#f2c96b" : "#6ee7c8"; ctx.shadowBlur=26; }
+      ctx.beginPath(); ctx.arc(n.x,NY,R,0,Math.PI*2);
+      ctx.fillStyle="#14264f"; ctx.fill();
+      ctx.lineWidth=3; ctx.strokeStyle = glow ? (i===2?"#f2c96b":"#6ee7c8") : "#2c467f"; ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = i===2 ? "#f2c96b" : "#6ee7c8";
+      ctx.font="bold 15px system-ui,sans-serif"; ctx.textAlign="center"; ctx.textBaseline="middle";
+      ctx.fillText(n.label, n.x, NY-R-16);
+
+      ctx.fillStyle="#9fb0d6"; ctx.font="13px system-ui,sans-serif";
+      n.cap.forEach(function(line,k){ ctx.fillText(line, n.x, NY+R+22+k*17); });
+    });
+
+    // Holder pool
+    var pos=[[-22,-16],[22,-16],[-22,18],[22,18]];
+    TOKENS.forEach(function(t,i){ token(NODES[0].x+pos[i][0], NY+pos[i][1]+6, t.id, 14); });
+
+    // Switch lever
+    var flipped = anim && p>=0.4;
+    ctx.strokeStyle="#f2c96b"; ctx.lineWidth=5; ctx.lineCap="round";
+    ctx.beginPath(); ctx.moveTo(NODES[1].x, NY+22);
+    ctx.lineTo(NODES[1].x + (flipped?26:-26), NY-18); ctx.stroke();
+    ctx.beginPath(); ctx.arc(NODES[1].x, NY+22, 7, 0, Math.PI*2); ctx.fillStyle="#f2c96b"; ctx.fill();
+    if(flipped && p<0.7){
+      ctx.strokeStyle="rgba(242,201,107,"+(0.8-(p-0.4))+")"; ctx.lineWidth=2;
+      for(var k=1;k<=3;k++){ ctx.beginPath(); ctx.arc(NODES[1].x, NY, 30+k*9+ (p-0.4)*30, -0.6, 0.6); ctx.stroke(); }
+    }
+
+    // Handover: show weights as small bars inside, and the chosen token
+    var maxW=1; TOKENS.forEach(function(t){ if(pull(t.id)>maxW) maxW=pull(t.id); });
+    TOKENS.forEach(function(t,i){
+      var h = 8 + 34*pull(t.id)/maxW;
+      var x = NODES[2].x - 40 + i*22;
+      ctx.fillStyle = t.color; ctx.globalAlpha = (anim && p>=0.8 && anim.pick===t.id) ? 1 : 0.55;
+      roundRect(x, NY+40-h, 14, h, 4); ctx.fill(); ctx.globalAlpha=1;
+      ctx.fillStyle="#cfd9f2"; ctx.font="10px system-ui,sans-serif"; ctx.fillText(t.id, x+7, NY+50);
+    });
+    ctx.fillStyle="#9fb0d6"; ctx.font="11px system-ui,sans-serif"; ctx.fillText("pull toward each", NODES[2].x, NY-40);
+
+    // Traveling token
+    if(anim){
+      var tx, ty=NY-2;
+      if(p<0.4){ var q=p/0.4; tx = NODES[0].x + (NODES[1].x-NODES[0].x)*q; ty = NY - Math.sin(q*Math.PI)*34; neutral(tx,ty, 15); }
+      else if(p<0.75){ var q2=(p-0.4)/0.35; tx = NODES[1].x + (NODES[2].x-NODES[1].x)*q2; ty = NY - Math.sin(q2*Math.PI)*34; neutral(tx,ty, 15); }
+      else { var q3=(p-0.75)/0.25; tx = NODES[2].x + (cv.width-30-NODES[2].x)*q3; token(tx, NY, anim.pick, 15*(1-0.3*q3)); }
+    } else if(state.picks.length){
+      token(cv.width-30, NY, state.picks[state.picks.length-1], 11);
+    }
+  }
+
+  // ---------- Run loop ----------
+  function startCycle(now){
+    var pick = cycle();
+    render(pick);
+    anim = {pick:pick, t0:now, dur: speedMs()*0.9};
+  }
+
+  function frame(now){
+    if(anim && now-anim.t0 >= anim.dur){ anim=null; if(running) nextAt = now + speedMs()*0.1; }
+    if(running && !anim && now >= nextAt) startCycle(now);
+    draw(now);
+    requestAnimationFrame(frame);
+  }
+
+  $("btnStart").onclick = function(){
+    running = !running;
+    this.textContent = running ? "Pause" : "Start";
+    if(running) nextAt = 0;
+  };
+  $("btnStep").onclick = function(){
+    running=false; $("btnStart").textContent="Start";
+    startCycle(performance.now());
+  };
+  $("btnReset").onclick = function(){
+    running=false; $("btnStart").textContent="Start";
+    state = fresh(); anim=null; render(null);
+  };
+  $("speed").oninput = function(){ $("speedVal").textContent = this.value; };
+
+  // Expose a tiny hook for automated testing.
+  window.handoverSim = {
+    state: function(){ return state; },
+    runCycles: function(n){ var last=null; for(var i=0;i<n;i++) last=cycle(); render(last); return state; }
+  };
+
+  render(null);
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
