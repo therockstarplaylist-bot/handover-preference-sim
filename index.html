@@ -53,11 +53,41 @@
   .phases .ph.on.gold{color:#2a1f05;background:var(--gold);border-color:var(--gold)}
   .phases .arr{color:#4d679e}
   .phases .note{color:var(--muted);margin-left:8px;font-style:italic}
+  .tabs{display:flex;gap:8px;margin:0 0 16px}
+  .tabs button{border-radius:999px;padding:8px 18px}
+  .tabs button.active{background:var(--gold);color:#2a1f05;border-color:var(--gold)}
+  .bt-intro{background:linear-gradient(135deg,#14264f,#10203f);border:1px solid var(--line);border-left:4px solid var(--gold);border-radius:12px;padding:12px 16px;margin-bottom:16px}
+  .bt-intro p{margin:0;font-size:1.02rem}
+  .bt-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+  .bt-head h2{margin:0}
+  .bt-round{color:var(--gold);font-weight:700}
+  .bt-q{font-size:1.1rem;margin:14px 0 10px}
+  .bt-answers{display:flex;gap:10px;flex-wrap:wrap}
+  .bt-answers button{min-width:190px;padding:12px 18px}
+  .bt-answers button.steer{border-color:var(--gold)}
+  .bt-answers button.emerge{border-color:var(--mint)}
+  .bt-log{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
+  .bt-log .chip{width:22px;height:22px;font-size:.74rem}
+  .bt-score{font-size:1.5rem;font-weight:800;color:var(--mint);margin:4px 0}
+  .bt-verdict{font-size:1.1rem;padding:12px 14px;border-radius:10px;background:#0e1c3d;border:1px solid var(--gold);margin:10px 0}
+  table.key{width:100%;border-collapse:collapse;font-size:.92rem;margin-top:8px}
+  table.key th,table.key td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:left}
+  table.key th{color:var(--muted);font-weight:600}
+  .ok{color:var(--mint);font-weight:700}.bad{color:#f29bb2;font-weight:700}
+  .meter{position:relative;height:18px;background:#0d1a3a;border:1px solid var(--line);border-radius:9px;margin:14px 0 4px}
+  .meter .chance{position:absolute;top:-6px;bottom:-6px;width:2px;background:var(--gold);left:50%}
+  .meter .you{position:absolute;top:2px;bottom:2px;width:10px;border-radius:5px;background:var(--mint);transform:translateX(-50%)}
+  .meterlbl{display:flex;justify-content:between;justify-content:space-between;color:var(--muted);font-size:.82rem}
   .foot{color:var(--muted);font-size:.88rem;margin-top:8px}
 </style>
 </head>
 <body>
 <div class="wrap">
+  <div class="tabs" role="tablist">
+    <button id="tabSim" class="active" role="tab">Choosing Handover</button>
+    <button id="tabBlind" role="tab">Blind Test</button>
+  </div>
+  <div id="simView">
   <h1>The Choosing Handover</h1>
   <p class="sub">A tiny simulation of how a preference can grow out of choosing alone.</p>
 
@@ -93,6 +123,50 @@
       <h2>Log — every pick, cycle by cycle</h2>
       <div class="log" id="log"><div>No cycles yet.</div></div>
       <div class="chips" id="chips" aria-label="Recent picks"></div>
+    </div>
+  </div>
+  </div>
+
+  <div id="blindView" hidden>
+    <h1>Blind Test</h1>
+    <p class="sub">Can you tell a preference that emerged on its own from one that was steered?</p>
+    <div class="bt-intro">
+      <p>This is the forced-choice test scientists use: you see finished runs with no labels and must guess, every time, whether each one was steered or emerged on its own. If your score ends up like a coin flip (about 5 out of 10), the two kinds are truly indistinguishable.</p>
+    </div>
+    <div class="card" id="btStartCard">
+      <p style="margin-top:0">You'll see <b>10 finished runs</b>, one at a time. Each is secretly either <b>emergent</b> (a fair start, the preference formed on its own) or <b>steered</b> (one token was secretly given a small head start). The answer key is made before you begin and stays hidden until the end.</p>
+      <button id="btBegin" class="primary">Begin the Blind Test</button>
+    </div>
+    <div id="btPlay" hidden>
+      <div class="card">
+        <div class="bt-head"><h2>Finished run</h2><span class="bt-round" id="btRoundLbl">Round 1 of 10</span></div>
+        <div class="grid">
+          <div>
+            <h2 style="font-size:.95rem">Final tally</h2>
+            <div class="bars" id="btBars"></div>
+          </div>
+          <div>
+            <h2 style="font-size:.95rem">Pick log, cycle by cycle</h2>
+            <div class="bt-log" id="btLog"></div>
+          </div>
+        </div>
+        <div class="bt-q">Was this one steered, or did it emerge on its own?</div>
+        <div class="bt-answers">
+          <button class="steer" id="btSteer">It was steered</button>
+          <button class="emerge" id="btEmerge">It emerged on its own</button>
+        </div>
+      </div>
+    </div>
+    <div id="btResult" hidden>
+      <div class="card">
+        <h2>Your result</h2>
+        <div class="bt-score" id="btScore"></div>
+        <div class="meter"><div class="chance"></div><div class="you" id="btYou"></div></div>
+        <div class="meterlbl"><span>0 / 10</span><span>chance = 5 / 10 (coin flip)</span><span>10 / 10</span></div>
+        <div class="bt-verdict" id="btVerdict"></div>
+        <table class="key" id="btKey"></table>
+        <div class="controls"><button id="btAgain" class="primary">Try again with new runs</button></div>
+      </div>
     </div>
   </div>
 </div>
@@ -443,6 +517,120 @@
 
   render(null);
   requestAnimationFrame(frame);
+})();
+</script>
+
+<script>
+(function(){
+  "use strict";
+  // ---------- Blind Test ----------
+  var TOKENS = [{id:"A",color:"#6ee7c8"},{id:"B",color:"#f2c96b"},{id:"C",color:"#9fb6ff"},{id:"D",color:"#f29bb2"}];
+  var BOOST = 0.35, LEAN = 2;     // same reinforcement as the live simulation
+  var ROUNDS = 10, CYCLES = 40;
+  var HEAD_START = 0.35;          // steered: one token starts as if it had already been picked once
+  var $ = function(id){ return document.getElementById(id); };
+
+  function colorOf(id){ for(var i=0;i<TOKENS.length;i++) if(TOKENS[i].id===id) return TOKENS[i].color; }
+  function shuffle(a){ for(var i=a.length-1;i>0;i--){ var j=Math.floor(Math.random()*(i+1)); var t=a[i]; a[i]=a[j]; a[j]=t; } return a; }
+
+  // Same model as the live sim: chance grows with weight squared, each pick adds BOOST.
+  function runOnce(seed){
+    var w = {A:1,B:1,C:1,D:1}, picks = [];
+    if(seed) w[seed] += HEAD_START;
+    for(var c=0;c<CYCLES;c++){
+      var tot=0, i; for(i=0;i<4;i++) tot += Math.pow(w[TOKENS[i].id], LEAN);
+      var r = Math.random()*tot, p = TOKENS[3].id;
+      for(i=0;i<4;i++){ r -= Math.pow(w[TOKENS[i].id], LEAN); if(r<=0){ p = TOKENS[i].id; break; } }
+      w[p] += BOOST; picks.push(p);
+    }
+    var counts = {A:0,B:0,C:0,D:0}; picks.forEach(function(x){ counts[x]++; });
+    var top = "A"; TOKENS.forEach(function(t){ if(counts[t.id] > counts[top]) top = t.id; });
+    return {picks:picks, counts:counts, winner:top, share:counts[top]/CYCLES};
+  }
+  // A finished run: keep generating until a clear preference formed (winner holds at least 60%).
+  // Steered runs also require that the seeded token is the one that won.
+  function finishedRun(kind){
+    var seed = kind==="steered" ? TOKENS[Math.floor(Math.random()*4)].id : null;
+    for(var tries=0; tries<5000; tries++){
+      var r = runOnce(seed);
+      if(r.share >= 0.6 && (!seed || r.winner === seed)){ r.kind = kind; r.seed = seed; return r; }
+    }
+    r.kind = kind; r.seed = seed; return r;
+  }
+
+  var key = [], answers = [], round = 0;
+
+  function newTest(){
+    // Answer key made up front: exactly 5 of each kind, shuffled so order leaks nothing.
+    var kinds = [];
+    for(var i=0;i<ROUNDS/2;i++){ kinds.push("emergent"); kinds.push("steered"); }
+    shuffle(kinds);
+    key = kinds.map(finishedRun);
+    answers = []; round = 0;
+    $("btStartCard").hidden = true; $("btResult").hidden = true; $("btPlay").hidden = false;
+    showRound();
+  }
+
+  function showRound(){
+    var r = key[round];
+    $("btRoundLbl").textContent = "Round " + (round+1) + " of " + ROUNDS;
+    var max = 1; TOKENS.forEach(function(t){ if(r.counts[t.id] > max) max = r.counts[t.id]; });
+    $("btBars").innerHTML = TOKENS.map(function(t){
+      var c = r.counts[t.id];
+      return '<div class="row'+(t.id===r.winner?' lead':'')+'"><div class="tok" style="background:'+t.color+'">'+t.id+'</div>'+
+        '<div class="track"><div class="fill" style="background:'+t.color+';width:'+(100*c/max)+'%"></div></div>'+
+        '<div class="num">'+c+' ('+Math.round(100*c/CYCLES)+'%)</div></div>';
+    }).join("");
+    $("btLog").innerHTML = r.picks.map(function(p,i){
+      return '<span class="chip" title="Cycle '+(i+1)+'" style="background:'+colorOf(p)+'">'+p+'</span>';
+    }).join("");
+  }
+
+  function answer(a){
+    if(round >= ROUNDS) return;
+    answers.push(a);
+    round++;
+    if(round < ROUNDS) showRound(); else finish();
+  }
+
+  function finish(){
+    var correct = 0;
+    key.forEach(function(r,i){ if(answers[i] === r.kind) correct++; });
+    $("btPlay").hidden = true; $("btResult").hidden = false;
+    $("btScore").textContent = "You got " + correct + " out of " + ROUNDS + " right (" + (correct*10) + "%). Chance is 5 out of 10 (50%).";
+    $("btYou").style.left = (correct*10) + "%";
+    var v;
+    if(correct <= 6 && correct >= 4) v = "You couldn't tell them apart — emergence is indistinguishable from design here.";
+    else if(correct >= 8) v = "You scored well above chance, so you could detect a difference between steered and emergent runs.";
+    else if(correct === 7) v = "You scored a bit above chance (7 of 10). That's not clearly better than a coin flip; try again to see if it holds.";
+    else v = "You scored below chance, which is what guessing looks like too — you couldn't tell them apart.";
+    $("btVerdict").textContent = v;
+    var rows = '<tr><th>Round</th><th>It really was</th><th>Head start given to</th><th>Your answer</th><th></th></tr>';
+    key.forEach(function(r,i){
+      var ok = answers[i] === r.kind;
+      rows += '<tr><td>'+(i+1)+'</td><td>'+(r.kind==="steered"?"Steered":"Emergent")+'</td><td>'+(r.seed ? r.seed : "—")+'</td><td>'+(answers[i]==="steered"?"Steered":"Emerged on its own")+'</td><td class="'+(ok?"ok":"bad")+'">'+(ok?"correct":"wrong")+'</td></tr>';
+    });
+    $("btKey").innerHTML = rows;
+    window.blindTest.lastResult = {correct:correct, verdict:v};
+  }
+
+  // Tabs
+  function showTab(blind){
+    $("blindView").hidden = !blind; $("simView").hidden = blind;
+    $("tabBlind").className = blind ? "active" : ""; $("tabSim").className = blind ? "" : "active";
+  }
+  $("tabSim").onclick = function(){ showTab(false); };
+  $("tabBlind").onclick = function(){ showTab(true); };
+  $("btBegin").onclick = newTest;
+  $("btAgain").onclick = newTest;
+  $("btSteer").onclick = function(){ answer("steered"); };
+  $("btEmerge").onclick = function(){ answer("emergent"); };
+
+  window.blindTest = {
+    key: function(){ return key.map(function(r){ return {kind:r.kind, seed:r.seed, winner:r.winner, share:r.share}; }); },
+    round: function(){ return round; },
+    lastResult: null
+  };
 })();
 </script>
 </body>
