@@ -47,6 +47,12 @@
   .log .pick{font-weight:700}
   .chips{display:flex;flex-wrap:wrap;gap:4px;margin-top:10px}
   .chip{width:20px;height:20px;border-radius:5px;font-size:.72rem;font-weight:700;color:#0b1530;display:flex;align-items:center;justify-content:center}
+  .phases{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:12px;font-size:.92rem}
+  .phases .ph{padding:4px 12px;border-radius:999px;border:1px solid var(--line);color:var(--muted);background:#0e1c3d;transition:all .15s}
+  .phases .ph.on{color:#06231b;background:var(--mint);border-color:var(--mint);font-weight:700}
+  .phases .ph.on.gold{color:#2a1f05;background:var(--gold);border-color:var(--gold)}
+  .phases .arr{color:#4d679e}
+  .phases .note{color:var(--muted);margin-left:8px;font-style:italic}
   .foot{color:var(--muted);font-size:.88rem;margin-top:8px}
 </style>
 </head>
@@ -60,12 +66,19 @@
   </div>
 
   <div class="card">
-    <canvas id="stage" width="940" height="330" aria-label="Holder, Switch and Handover nodes"></canvas>
+    <canvas id="stage" width="940" height="410" aria-label="Holder, Switch and Handover nodes"></canvas>
     <div class="controls">
       <button id="btnStart" class="primary">Start</button>
       <button id="btnStep">Step (one cycle)</button>
       <button id="btnReset">Reset</button>
       <label class="speed">Speed <input id="speed" type="range" min="1" max="10" value="4"> <span id="speedVal">4</span></label>
+    </div>
+    <div class="phases" id="phases" aria-label="Cycle phases">
+      <span class="ph" data-ph="align">1 · Align</span><span class="arr">→</span>
+      <span class="ph" data-ph="trigger">2 · Trigger (switch flips)</span><span class="arr">→</span>
+      <span class="ph" data-ph="choose">3 · Choose (handover picks)</span><span class="arr">→</span>
+      <span class="ph" data-ph="pass">4 · Pass on</span>
+      <span class="note">Like a cell lining up before it divides, the system lines up and configures before motion starts.</span>
     </div>
     <div id="status" class="status">Cycle <b>0</b>. Every token starts with the same chance. Press <b>Start</b> or <b>Step</b>.</div>
   </div>
@@ -245,12 +258,15 @@
     ctx.fillStyle="#9fb0d6"; ctx.font="12px system-ui,sans-serif"; ctx.textAlign="right"; ctx.textBaseline="bottom";
     ctx.fillText("passed on", cv.width-14, NY-10);
 
-    var p = anim ? Math.min(1,(now-anim.t0)/anim.dur) : -1;
+    var P = anim ? Math.min(1,(now-anim.t0)/anim.dur) : -1;
+    aligning = anim && P < ALIGN_FRAC;
+    // p is progress through the motion part (trigger -> choose -> pass on); -1 while idle or aligning.
+    var p = anim && !aligning ? Math.min(1,(P-ALIGN_FRAC)/(1-ALIGN_FRAC)) : -1;
 
     NODES.forEach(function(n,i){
       var glow = false;
       if(anim){
-        if(i===0 && p<0.25) glow=true;
+        if(i===0 && p>=0 && p<0.25) glow=true;
         if(i===1 && p>=0.4 && p<0.6) glow=true;
         if(i===2 && p>=0.75) glow=true;
       }
@@ -296,7 +312,7 @@
     ctx.fillStyle="#9fb0d6"; ctx.font="11px system-ui,sans-serif"; ctx.fillText("pull toward each", NODES[2].x, NY-40);
 
     // Traveling token
-    if(anim){
+    if(anim && !aligning){
       var tx, ty=NY-2;
       if(p<0.4){ var q=p/0.4; tx = NODES[0].x + (NODES[1].x-NODES[0].x)*q; ty = NY - Math.sin(q*Math.PI)*34; neutral(tx,ty, 15); }
       else if(p<0.75){ var q2=(p-0.4)/0.35; tx = NODES[1].x + (NODES[2].x-NODES[1].x)*q2; ty = NY - Math.sin(q2*Math.PI)*34; neutral(tx,ty, 15); }
@@ -304,18 +320,102 @@
     } else if(state.picks.length){
       token(cv.width-30, NY, state.picks[state.picks.length-1], 11);
     }
+
+    drawAlign(P);
+  }
+
+  // The Align beat: the four chances settle into proportion (each pull / total pull) before motion starts.
+  function drawAlign(P){
+    var x0 = 150, W = 640, y = 352, H = 22;
+    var ease = function(t){ return t<0 ? 0 : t>1 ? 1 : 1-Math.pow(1-t,3); };
+    var target = anim ? anim.chances : lastChances;
+    var shown = {};
+    if(!target){ TOKENS.forEach(function(t){ shown[t.id]=0.25; }); }
+    else if(aligning){
+      var a = ease(P/ALIGN_FRAC);
+      TOKENS.forEach(function(t){ var f = anim.from ? anim.from[t.id] : 0.25; shown[t.id] = f + (target[t.id]-f)*a; });
+    } else { TOKENS.forEach(function(t){ shown[t.id]=target[t.id]; }); }
+
+    ctx.textAlign="left"; ctx.textBaseline="middle";
+    ctx.font="bold 14px system-ui,sans-serif";
+    ctx.fillStyle = aligning ? "#f2c96b" : "#9fb0d6";
+    ctx.fillText("ALIGN", 40, y+H/2);
+    ctx.font="12px system-ui,sans-serif"; ctx.fillStyle="#9fb0d6";
+    ctx.fillText("chances line up", 40, y+H/2+18);
+
+    ctx.save();
+    if(aligning){ ctx.shadowColor="#f2c96b"; ctx.shadowBlur=18; }
+    roundRect(x0, y, W, H, 11); ctx.fillStyle="#0a1530"; ctx.fill();
+    ctx.restore();
+    ctx.save(); roundRect(x0, y, W, H, 11); ctx.clip();
+    var x = x0;
+    TOKENS.forEach(function(t){
+      var w = W*shown[t.id];
+      ctx.fillStyle = t.color; ctx.globalAlpha = aligning ? 0.95 : 0.6;
+      ctx.fillRect(x, y, w, H); ctx.globalAlpha=1;
+      if(w > 34){
+        ctx.fillStyle="#0b1530"; ctx.font="bold 12px system-ui,sans-serif"; ctx.textAlign="center";
+        ctx.fillText(t.id+" "+Math.round(100*shown[t.id])+"%", x+w/2, y+H/2+1);
+      }
+      x += w;
+    });
+    ctx.restore();
+    roundRect(x0, y, W, H, 11); ctx.lineWidth=2; ctx.strokeStyle = aligning ? "#f2c96b" : "#2c467f"; ctx.stroke();
+
+    var lift = aligning ? (1-ease(P/ALIGN_FRAC)) : 0;
+    var cx = x0;
+    TOKENS.forEach(function(t,i){
+      var w = W*shown[t.id];
+      var wob = aligning ? Math.sin(P*60 + i*1.7) * 6 * lift : 0;
+      token(cx + w/2, y-18 - 10*lift + wob, t.id, 9);
+      cx += w;
+    });
+    ctx.fillStyle="#9fb0d6"; ctx.font="12px system-ui,sans-serif"; ctx.textAlign="left";
+    ctx.fillText(aligning ? "lining up…" : (target ? "lined up" : "all equal"), x0+W+14, y+H/2);
   }
 
   // ---------- Run loop ----------
+  // Chances exactly as choose() computes them: each token's pull divided by the total pull.
+  function chancesNow(){
+    var total = 0, out = {};
+    TOKENS.forEach(function(t){ total += pull(t.id); });
+    TOKENS.forEach(function(t){ out[t.id] = pull(t.id)/total; });
+    return out;
+  }
+  var aligning = false;
+  var ALIGN_FRAC = 0.28;   // share of each cycle spent on the Align beat, before anything moves
+  var lastChances = null;  // proportions shown on the align strip between cycles
+
   function startCycle(now){
+    // Align first: show the chances lining up. The pick itself happens at the Choose beat.
+    anim = {pick:null, chances:chancesNow(), from:lastChances, t0:now, dur: speedMs()*0.9/(1-ALIGN_FRAC), committed:false, phase:null};
+  }
+
+  function commitPick(){
     var pick = cycle();
+    anim.pick = pick;
+    anim.committed = true;
+    lastChances = anim.chances;
     render(pick);
-    anim = {pick:pick, t0:now, dur: speedMs()*0.9};
+  }
+
+  function setPhase(ph){
+    var els = document.querySelectorAll("#phases .ph");
+    for(var i=0;i<els.length;i++){
+      var on = els[i].getAttribute("data-ph")===ph;
+      els[i].className = "ph" + (on ? (ph==="align"||ph==="choose" ? " on gold" : " on") : "");
+    }
   }
 
   function frame(now){
-    if(anim && now-anim.t0 >= anim.dur){ anim=null; if(running) nextAt = now + speedMs()*0.1; }
+    if(anim && now-anim.t0 >= anim.dur){ if(!anim.committed) commitPick(); anim=null; setPhase(null); if(running) nextAt = now + speedMs()*0.1; }
     if(running && !anim && now >= nextAt) startCycle(now);
+    if(anim){
+      var P = Math.min(1,(now-anim.t0)/anim.dur), q = (P-ALIGN_FRAC)/(1-ALIGN_FRAC);
+      var ph = P < ALIGN_FRAC ? "align" : q < 0.75 ? "trigger" : q < 0.9 ? "choose" : "pass";
+      if(ph==="choose" && !anim.committed) commitPick();
+      if(ph!==anim.phase){ anim.phase=ph; setPhase(ph); }
+    }
     draw(now);
     requestAnimationFrame(frame);
   }
@@ -331,7 +431,7 @@
   };
   $("btnReset").onclick = function(){
     running=false; $("btnStart").textContent="Start";
-    state = fresh(); anim=null; render(null);
+    state = fresh(); anim=null; lastChances=null; setPhase(null); render(null);
   };
   $("speed").oninput = function(){ $("speedVal").textContent = this.value; };
 
